@@ -1,0 +1,678 @@
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Portfolio Analyzer</title>
+<meta name="description" content="A local, single-user portfolio tracker: FIFO cost basis, true XIRR return, live multi-currency pricing. Nothing ever leaves your machine." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='none' stroke='%23e1e0d9' stroke-width='2'/%3E%3Cpath d='M16 16 L16 2 A14 14 0 0 1 28.9 22.5 Z' fill='%232a78d6'/%3E%3Cpath d='M16 16 L28.9 22.5 A14 14 0 0 1 5.6 26.7 Z' fill='%23eb6834'/%3E%3Cpath d='M16 16 L5.6 26.7 A14 14 0 0 1 16 2 Z' fill='%231baf7a'/%3E%3C/svg%3E" />
+<style>
+  /* ============ DESIGN TOKENS ============
+     All three viewer states, per token: a bare :root light default, a
+     prefers-color-scheme block for the unstamped "system" state (guarded so
+     an explicit light stamp still wins), and a [data-theme="dark"] block for
+     the explicit toggle. The help-hero's dark band is intentionally NOT
+     themed here — it's a fixed dark accent section in either mode, on its
+     own --accent-surface/--accent-ink tokens, same as the always-dark
+     terminal blocks in Get Started. */
+  :root {
+    --page: #f9f9f7;
+    --surface: #fcfcfb;
+    --surface-raised: #ffffff;
+    --ink: #0b0b0b;
+    --ink-secondary: #52514e;
+    --ink-muted: #898781;
+    --line: #e1e0d9;
+    --line-strong: #c3c2b7;
+    --titlebar-bg: #f3f3f1;
+
+    --blue: #2a78d6;
+    --blue-deep: #1c5cab;
+    --blue-hover: #1c5cab;
+    --blue-wash: #eaf2fc;
+    --orange: #eb6834;
+    --orange-deep: #a6431a;
+    --orange-wash: #fdece3;
+    --aqua: #1baf7a;
+    --aqua-deep: #0f7a54;
+    --aqua-wash: #e3f6ee;
+    --yellow: #eda100;
+    --magenta: #e87ba4;
+    --green: #008300;
+    --violet: #4a3aa7;
+    --violet-wash: #f3ecfb;
+    --red: #e34948;
+    --good: #0ca30c;
+    --good-text: #006300;
+    --critical: #d03b3b;
+
+    --accent-surface: #1a1a19;
+    --accent-ink: #ffffff;
+    --accent-ink-secondary: #c3c2b7;
+
+    --font-display: Georgia, "Iowan Old Style", "Palatino Linotype", "URW Palladio", serif;
+    --font-body: system-ui, -apple-system, "Segoe UI", sans-serif;
+
+    --shadow-card: 0 12px 28px rgba(11, 11, 11, 0.10);
+    --shadow-window: 0 24px 48px rgba(11, 11, 11, 0.14);
+    --radius: 10px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --page: #0d0d0d;
+      --surface: #1a1a19;
+      --surface-raised: #222221;
+      --ink: #ffffff;
+      --ink-secondary: #c3c2b7;
+      --ink-muted: #898781;
+      --line: #2c2c2a;
+      --line-strong: #383835;
+      --titlebar-bg: #242422;
+
+      --blue: #3987e5;
+      --blue-deep: #86b6ef;
+      --blue-wash: rgba(57, 135, 229, 0.18);
+      --orange: #d95926;
+      --orange-deep: #f0a077;
+      --orange-wash: rgba(217, 89, 38, 0.18);
+      --aqua: #199e70;
+      --aqua-deep: #6dd6ac;
+      --aqua-wash: rgba(25, 158, 112, 0.18);
+      --yellow: #c98500;
+      --magenta: #d55181;
+      --green: #008300;
+      --violet: #9085e9;
+      --violet-wash: rgba(144, 133, 233, 0.18);
+      --red: #e66767;
+      --good: #0ca30c;
+      --good-text: #0ca30c;
+      --critical: #d03b3b;
+
+      --shadow-card: 0 12px 28px rgba(0, 0, 0, 0.45);
+      --shadow-window: 0 24px 48px rgba(0, 0, 0, 0.55);
+    }
+  }
+  :root[data-theme="dark"] {
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --surface-raised: #222221;
+    --ink: #ffffff;
+    --ink-secondary: #c3c2b7;
+    --ink-muted: #898781;
+    --line: #2c2c2a;
+    --line-strong: #383835;
+    --titlebar-bg: #242422;
+
+    --blue: #3987e5;
+    --blue-deep: #86b6ef;
+    --blue-wash: rgba(57, 135, 229, 0.18);
+    --orange: #d95926;
+    --orange-deep: #f0a077;
+    --orange-wash: rgba(217, 89, 38, 0.18);
+    --aqua: #199e70;
+    --aqua-deep: #6dd6ac;
+    --aqua-wash: rgba(25, 158, 112, 0.18);
+    --yellow: #c98500;
+    --magenta: #d55181;
+    --green: #008300;
+    --violet: #9085e9;
+    --violet-wash: rgba(144, 133, 233, 0.18);
+    --red: #e66767;
+    --good: #0ca30c;
+    --good-text: #0ca30c;
+    --critical: #d03b3b;
+
+    --shadow-card: 0 12px 28px rgba(0, 0, 0, 0.45);
+    --shadow-window: 0 24px 48px rgba(0, 0, 0, 0.55);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  }
+  body {
+    margin: 0;
+    font-family: var(--font-body);
+    color: var(--ink);
+    background: var(--page);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { text-decoration: none; color: inherit; }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 700; text-wrap: balance; letter-spacing: -0.01em; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+  ::selection { background: var(--blue-wash); color: var(--blue-deep); }
+
+  /* ---------- NAV ---------- */
+  nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 40px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; font-family: var(--font-display); }
+  .brand svg { display: block; }
+  .nav-links { display: flex; align-items: center; gap: 32px; font-size: 15px; color: var(--ink-secondary); }
+  .nav-links a { transition: color 0.15s ease; cursor: pointer; }
+  .nav-links a:hover { color: var(--ink); }
+  .btn-primary {
+    background: var(--blue);
+    color: #fff;
+    padding: 10px 22px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 14px;
+    font-family: var(--font-body);
+    border: none;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.15s ease;
+  }
+  .btn-primary:hover { background: var(--blue-hover); transform: translateY(-1px); }
+  .btn-primary:active { transform: translateY(0); }
+
+  /* ---------- HERO ---------- */
+  .hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 48px;
+    padding: 88px 40px 72px;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  .hero-copy { max-width: 480px; }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--blue-deep);
+    background: var(--blue-wash);
+    padding: 6px 12px;
+    border-radius: 999px;
+    margin-bottom: 20px;
+  }
+  .hero-copy h1 {
+    font-size: 46px;
+    line-height: 1.14;
+    margin: 0 0 20px;
+  }
+  .hero-copy p {
+    font-size: 17px;
+    line-height: 1.6;
+    color: var(--ink-secondary);
+    margin: 0 0 28px;
+  }
+  .hero-cta { display: flex; align-items: center; gap: 16px; }
+  .hero-cta .btn-primary { padding: 13px 30px; font-size: 15px; }
+  .hero-note { font-size: 13px; color: var(--ink-muted); }
+
+  /* ---------- HERO VISUAL ---------- */
+  .hero-visual { position: relative; width: 460px; flex-shrink: 0; }
+  .stat-card {
+    position: absolute;
+    top: -18px;
+    left: 20px;
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    box-shadow: var(--shadow-card);
+    font-size: 13px;
+    z-index: 2;
+    min-width: 230px;
+  }
+  .stat-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 4px 0; }
+  .stat-row + .stat-row { border-top: 1px solid var(--line); }
+  .stat-label { display: flex; align-items: center; gap: 8px; color: var(--ink-secondary); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .stat-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .app-window {
+    margin-top: 60px;
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: var(--shadow-window);
+    overflow: hidden;
+    transition: transform 0.3s ease;
+  }
+  .app-window:hover { transform: translateY(-3px); }
+  .app-window .titlebar {
+    display: flex;
+    gap: 6px;
+    padding: 10px 14px;
+    background: var(--titlebar-bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .titlebar span { width: 9px; height: 9px; border-radius: 50%; background: var(--line-strong); }
+  .app-tabs { display: flex; gap: 4px; padding: 10px 14px 0; }
+  .app-tabs div {
+    font-size: 11px;
+    padding: 6px 10px;
+    border-radius: 6px 6px 0 0;
+    color: var(--ink-muted);
+  }
+  .app-tabs .active { background: var(--surface); color: var(--ink); font-weight: 600; border: 1px solid var(--line); border-bottom: none; }
+  .app-body { padding: 16px; }
+  .mini-chart { display: flex; align-items: flex-end; gap: 8px; height: 70px; margin-bottom: 14px; }
+  .mini-chart .bar { width: 18px; border-radius: 3px 3px 0 0; }
+  .mini-table-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    padding: 6px 0;
+    border-top: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+  }
+  .mini-table-row .ticker { color: var(--ink); font-weight: 600; }
+  .mini-table-row .pl.good { color: var(--good-text); }
+  .mini-table-row .pl.critical { color: var(--critical); }
+
+  /* reveal-on-load */
+  [data-reveal] { opacity: 0; transform: translateY(14px); }
+  @media (prefers-reduced-motion: no-preference) {
+    [data-reveal] { transition: opacity 0.6s ease, transform 0.6s ease; }
+    [data-reveal].is-visible { opacity: 1; transform: translateY(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-reveal] { opacity: 1; transform: none; }
+  }
+
+  /* ---------- FEATURES ---------- */
+  #features {
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    padding: 72px 40px;
+  }
+  .section-head { max-width: 1000px; margin: 0 auto 44px; text-align: center; }
+  .section-head h2 { font-size: 28px; margin: 0 0 10px; }
+  .section-head p { font-size: 15px; color: var(--ink-secondary); margin: 0; }
+  .features-grid {
+    max-width: 900px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 40px 48px;
+  }
+  .feature-card { display: flex; gap: 18px; text-align: left; }
+  .feature-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .feature-card h3 { font-size: 16px; margin: 0 0 6px; font-family: var(--font-body); font-weight: 700; }
+  .feature-card p { font-size: 14px; color: var(--ink-secondary); line-height: 1.55; margin: 0; }
+
+  /* ---------- GET STARTED ---------- */
+  #get-started { padding: 80px 40px; max-width: 760px; margin: 0 auto; }
+  .steps { display: flex; flex-direction: column; gap: 0; margin-top: 40px; }
+  .step { display: flex; gap: 20px; padding: 22px 0; border-top: 1px solid var(--line); }
+  .step:last-child { border-bottom: 1px solid var(--line); }
+  .step-num {
+    width: 30px; height: 30px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700; flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .step:nth-child(1) .step-num { background: var(--blue-wash); color: var(--blue-deep); }
+  .step:nth-child(2) .step-num { background: var(--orange-wash); color: var(--orange-deep); }
+  .step:nth-child(3) .step-num { background: var(--aqua-wash); color: var(--aqua-deep); }
+  .step-body h3 { font-size: 15px; margin: 0 0 6px; font-family: var(--font-body); }
+  .step-body p { font-size: 14px; color: var(--ink-secondary); margin: 0 0 10px; line-height: 1.5; }
+  code, pre {
+    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-size: 13px;
+  }
+  pre.term {
+    background: var(--accent-surface);
+    color: var(--accent-ink);
+    padding: 12px 16px;
+    border-radius: 8px;
+    overflow-x: auto;
+    margin: 0;
+    line-height: 1.6;
+  }
+  pre.term .prompt { color: var(--accent-ink-secondary); user-select: none; }
+
+  /* ---------- FOOTER ---------- */
+  footer {
+    text-align: center;
+    padding: 32px 20px 40px;
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+
+  /* ---------- HELP PAGE ---------- */
+  #help-page { display: none; }
+  .help-hero {
+    background: var(--accent-surface);
+    color: var(--accent-ink);
+    padding: 64px 40px;
+    text-align: center;
+  }
+  .help-hero h1 { font-size: 36px; margin: 0 0 10px; }
+  .help-hero p { color: var(--accent-ink-secondary); font-size: 15px; margin: 0; font-family: var(--font-body); }
+  .help-shot { max-width: 520px; margin: -40px auto 0; padding: 0 40px; }
+  .faq-wrap { max-width: 720px; margin: 64px auto; padding: 0 40px; }
+  .faq-wrap h2 { font-size: 20px; margin-bottom: 20px; }
+  details { border-bottom: 1px solid var(--line); padding: 16px 0; }
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 15px;
+    list-style: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; color: var(--ink-muted); font-size: 18px; font-weight: 400; flex-shrink: 0; }
+  details[open] summary::after { content: "\2212"; }
+  details p { font-size: 14px; color: var(--ink-secondary); line-height: 1.6; margin: 10px 0 0; }
+  .contact-box {
+    max-width: 720px;
+    margin: 0 auto 72px;
+    padding: 24px 28px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    text-align: center;
+  }
+  .contact-box p { margin: 0 0 6px; font-size: 14px; color: var(--ink-secondary); }
+  .contact-box .btn-primary { margin-top: 6px; }
+  .back-link { display: inline-block; margin: 28px 40px 0; font-size: 14px; color: var(--blue); font-weight: 600; cursor: pointer; }
+
+  @media (max-width: 860px) {
+    .hero { flex-direction: column; padding-top: 56px; }
+    .hero-visual { width: 100%; }
+    .features-grid { grid-template-columns: 1fr; }
+    nav { padding: 14px 20px; }
+    .nav-links { gap: 18px; font-size: 14px; }
+  }
+</style>
+
+<!-- ================= HOME PAGE ================= -->
+<div id="home-page">
+  <nav>
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 32 32">
+        <circle cx="16" cy="16" r="15" fill="none" style="stroke: var(--line)" stroke-width="2"></circle>
+        <path d="M16 16 L16 2 A14 14 0 0 1 28.9 22.5 Z" fill="#2a78d6"></path>
+        <path d="M16 16 L28.9 22.5 A14 14 0 0 1 5.6 26.7 Z" fill="#eb6834"></path>
+        <path d="M16 16 L5.6 26.7 A14 14 0 0 1 16 2 Z" fill="#1baf7a"></path>
+      </svg>
+      Portfolio Analyzer
+    </div>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#get-started">Get started</a>
+      <a onclick="showHelp()">Help</a>
+    </div>
+    <button class="btn-primary" onclick="document.getElementById('get-started').scrollIntoView()">Get started</button>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-copy">
+      <span class="eyebrow">Runs on your machine</span>
+      <h1>See your portfolio's true performance</h1>
+      <p>Upload your buy/sell transactions — or a screenshot of a brokerage statement — and Portfolio Analyzer turns them into real numbers: FIFO cost basis, realized and unrealized gains, and your true annualized return (XIRR), in whatever currency you hold. Nothing is ever uploaded to the cloud.</p>
+      <div class="hero-cta">
+        <button class="btn-primary" onclick="document.getElementById('get-started').scrollIntoView()">Get started</button>
+        <span class="hero-note">No sign-up needed &middot; 100% local</span>
+      </div>
+    </div>
+
+    <div class="hero-visual">
+      <div class="stat-card" data-reveal>
+        <div class="stat-row">
+          <span class="stat-label"><span class="dot" style="background: var(--good)"></span>Unrealized Gain</span>
+          <span class="stat-value" style="color: var(--good-text)">+$12,142.44</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label"><span class="dot" style="background: var(--good)"></span>Realized Gain</span>
+          <span class="stat-value" style="color: var(--good-text)">+$2,490.18</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label"><span class="dot" style="background: var(--blue)"></span>Total Return (XIRR)</span>
+          <span class="stat-value" style="color: var(--blue-deep)">18.6%</span>
+        </div>
+      </div>
+
+      <div class="app-window" data-reveal>
+        <div class="titlebar"><span></span><span></span><span></span></div>
+        <div class="app-tabs">
+          <div>Upload</div>
+          <div class="active">Performance</div>
+          <div>Historical</div>
+        </div>
+        <div class="app-body">
+          <div class="mini-chart">
+            <div class="bar" style="height:38%; background: var(--blue)"></div>
+            <div class="bar" style="height:62%; background: var(--orange)"></div>
+            <div class="bar" style="height:88%; background: var(--aqua)"></div>
+            <div class="bar" style="height:50%; background: var(--yellow)"></div>
+            <div class="bar" style="height:34%; background: var(--magenta)"></div>
+            <div class="bar" style="height:70%; background: var(--violet)"></div>
+            <div class="bar" style="height:30%; background: var(--red)"></div>
+          </div>
+          <div class="mini-table-row"><span class="ticker">AAPL</span><span class="pl good">+14.2%</span></div>
+          <div class="mini-table-row"><span class="ticker">MSFT</span><span class="pl good">+9.6%</span></div>
+          <div class="mini-table-row"><span class="ticker">TSLA</span><span class="pl critical">-6.1%</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="section-head">
+      <h2>Built for one honest question</h2>
+      <p>Not "what's it worth today" — what did it actually return, in the currency you care about.</p>
+    </div>
+    <div class="features-grid">
+      <div class="feature-card" data-reveal>
+        <div class="feature-icon" style="background: var(--blue-wash)">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" style="stroke: var(--blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"></path><path d="M7 8l5-5 5 5"></path><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path></svg>
+        </div>
+        <div>
+          <h3>Import your trades</h3>
+          <p>Upload a CSV of buy/sell transactions, or a screenshot of a brokerage statement table — read locally with OCR, no cloud vision API involved. A downloadable template and inline validation catch mistakes before they're saved.</p>
+        </div>
+      </div>
+      <div class="feature-card" data-reveal>
+        <div class="feature-icon" style="background: var(--aqua-wash)">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" style="stroke: var(--aqua)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10"></path><path d="M18 20V4"></path><path d="M6 20v-4"></path></svg>
+        </div>
+        <div>
+          <h3>See your true return</h3>
+          <p>FIFO-based cost basis, realized and unrealized P&amp;L, and a lifetime XIRR that blends every cash flow — every buy, sell, and today's value — into one honest annualized number.</p>
+        </div>
+      </div>
+      <div class="feature-card" data-reveal>
+        <div class="feature-icon" style="background: var(--orange-wash)">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" style="stroke: var(--orange)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 3v6h-6"></path></svg>
+        </div>
+        <div>
+          <h3>Live pricing</h3>
+          <p>Current prices refresh from Yahoo Finance the moment you open the Performance tab, plus a manual refresh anytime — with the last known price kept on screen if a fetch ever fails.</p>
+        </div>
+      </div>
+      <div class="feature-card" data-reveal>
+        <div class="feature-icon" style="background: var(--violet-wash)">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" style="stroke: var(--violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8 12h8"></path><path d="M12 8c-1.5 1.2-1.5 6.8 0 8"></path><path d="M12 8c1.5 1.2 1.5 6.8 0 8"></path></svg>
+        </div>
+        <div>
+          <h3>Any currency, one number</h3>
+          <p>Hold NSE, HKEX, or Tokyo listings alongside US stocks — pick one base currency and every figure converts using the actual exchange rate on the day each trade happened, not today's rate applied retroactively.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="get-started">
+    <div class="section-head" style="margin-bottom: 0;">
+      <h2>Running in three commands</h2>
+      <p>No account, no server to deploy — it starts a local web page on your own machine.</p>
+    </div>
+    <div class="steps">
+      <div class="step" data-reveal>
+        <div class="step-num">1</div>
+        <div class="step-body">
+          <h3>Install uv</h3>
+          <p>The Python package manager Portfolio Analyzer is built on.</p>
+          <pre class="term"><span class="prompt">$</span> curl -LsSf https://astral.sh/uv/install.sh | sh</pre>
+        </div>
+      </div>
+      <div class="step" data-reveal>
+        <div class="step-num">2</div>
+        <div class="step-body">
+          <h3>Sync dependencies</h3>
+          <p>Creates a local virtual environment and installs everything, pinned.</p>
+          <pre class="term"><span class="prompt">$</span> uv sync</pre>
+        </div>
+      </div>
+      <div class="step" data-reveal>
+        <div class="step-num">3</div>
+        <div class="step-body">
+          <h3>Run it</h3>
+          <p>Opens at <code>localhost:8501</code>. Your transactions and cached prices live in a local <code>data/portfolio.db</code> file — nowhere else.</p>
+          <pre class="term"><span class="prompt">$</span> uv run streamlit run app.py</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>Runs 100% locally &middot; your data never leaves your machine</footer>
+</div>
+
+<!-- ================= HELP PAGE ================= -->
+<div id="help-page">
+  <nav>
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 32 32">
+        <circle cx="16" cy="16" r="15" fill="none" style="stroke: var(--line)" stroke-width="2"></circle>
+        <path d="M16 16 L16 2 A14 14 0 0 1 28.9 22.5 Z" fill="#2a78d6"></path>
+        <path d="M16 16 L28.9 22.5 A14 14 0 0 1 5.6 26.7 Z" fill="#eb6834"></path>
+        <path d="M16 16 L5.6 26.7 A14 14 0 0 1 16 2 Z" fill="#1baf7a"></path>
+      </svg>
+      Portfolio Analyzer
+    </div>
+    <div class="nav-links">
+      <a onclick="showHome()">Home</a>
+      <a onclick="showHome(); document.getElementById('features').scrollIntoView();">Features</a>
+    </div>
+    <button class="btn-primary" onclick="showHome(); document.getElementById('get-started').scrollIntoView();">Get started</button>
+  </nav>
+
+  <div class="help-hero">
+    <h1>How can we help?</h1>
+    <p>Answers to the most common questions about importing data, pricing, currency, and how your numbers are calculated.</p>
+  </div>
+
+  <div class="help-shot">
+    <div class="app-window">
+      <div class="titlebar"><span></span><span></span><span></span></div>
+      <div class="app-tabs">
+        <div>Upload</div>
+        <div>Performance</div>
+        <div class="active">Historical</div>
+      </div>
+      <div class="app-body">
+        <div class="mini-table-row"><span class="ticker">Lifetime investment</span><span>$68,400.00</span></div>
+        <div class="mini-table-row"><span class="ticker">Total sales</span><span>$14,850.00</span></div>
+        <div class="mini-table-row"><span class="ticker">Realized gain/loss</span><span class="pl good">+$2,490.18</span></div>
+        <div class="mini-table-row"><span class="ticker">Current value</span><span>$80,542.62</span></div>
+        <div class="mini-table-row"><span class="ticker">Total return (XIRR)</span><span class="pl good">18.6%</span></div>
+        <div class="mini-table-row"><span class="ticker">Best performer</span><span class="pl good">NVDA +38.2%</span></div>
+        <div class="mini-table-row"><span class="ticker">Worst performer</span><span class="pl critical">INTC -9.1%</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="faq-wrap">
+    <h2>Frequently asked questions</h2>
+
+    <details open>
+      <summary>What file formats can I upload?</summary>
+      <p>A CSV of your buy/sell transactions (ticker, date, quantity, price, transaction type), or a screenshot image (PNG/JPG) of a transaction or holdings table — read with local OCR. A downloadable CSV template is available on the Upload tab.</p>
+    </details>
+
+    <details>
+      <summary>Does my data leave my computer?</summary>
+      <p>No. Your transactions, cached prices, and exchange rates are stored in a local database file on your machine. The only outbound connections are to Yahoo Finance, when refreshing stock prices or currency exchange rates.</p>
+    </details>
+
+    <details>
+      <summary>Where do current prices come from?</summary>
+      <p>Live prices are fetched from Yahoo Finance automatically the moment you open the Performance tab, and can be refreshed manually anytime after that.</p>
+    </details>
+
+    <details>
+      <summary>Can I hold stocks in more than one currency?</summary>
+      <p>Yes. Each ticker's own trading currency is detected automatically, and you choose one base currency to view everything in. Today's value converts at the live exchange rate; past investment, sales, and realized gains each convert at the rate on their own transaction date, not today's.</p>
+    </details>
+
+    <details>
+      <summary>How is my return calculated?</summary>
+      <p>Total return uses XIRR, which accounts for the exact timing and size of every transaction — a more accurate measure than a simple percentage gain.</p>
+    </details>
+
+    <details>
+      <summary>What if I only sell part of a position?</summary>
+      <p>Cost basis is tracked using FIFO — the earliest shares you bought are treated as the first ones sold.</p>
+    </details>
+
+    <details>
+      <summary>Can I import a holdings statement without transaction history?</summary>
+      <p>Yes, but returns from a snapshot import are limited — current value and unrealized P&amp;L are available, but realized P&amp;L and lifetime XIRR need real transaction history.</p>
+    </details>
+  </div>
+
+  <div class="contact-box">
+    <p>Still stuck?</p>
+    <p style="font-size: 13px;">This runs from source on your own machine — check the project's <strong>README</strong> for setup details, or open an issue wherever you got the code.</p>
+  </div>
+
+  <div style="text-align:center; padding-bottom: 40px;">
+    <span class="back-link" onclick="showHome()">&larr; Back to home</span>
+  </div>
+</div>
+
+<script>
+  function showHelp() {
+    document.getElementById('home-page').style.display = 'none';
+    document.getElementById('help-page').style.display = 'block';
+    window.scrollTo(0, 0);
+  }
+  function showHome() {
+    document.getElementById('help-page').style.display = 'none';
+    document.getElementById('home-page').style.display = 'block';
+    window.scrollTo(0, 0);
+  }
+
+  if (window.matchMedia('(prefers-reduced-motion: no-preference)').matches && 'IntersectionObserver' in window) {
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.15 });
+    document.querySelectorAll('[data-reveal]').forEach(function (el) { observer.observe(el); });
+  } else {
+    document.querySelectorAll('[data-reveal]').forEach(function (el) { el.classList.add('is-visible'); });
+  }
+</script>

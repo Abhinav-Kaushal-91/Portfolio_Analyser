@@ -1,0 +1,5 @@
+ticker,date,quantity,price,transaction_type
+AAPL,2024-01-15,10,185.25,BUY
+MSFT,2024-02-01,5,402.10,BUY
+AAPL,2024-06-20,3,210.50,SELL
+TCS.NS,2024-03-05,50,3800.00,BUY

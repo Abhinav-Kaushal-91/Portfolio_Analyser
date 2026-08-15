@@ -1,0 +1,19 @@
+[project]
+name = "portfolio-analyzer-v2"
+version = "0.1.0"
+description = "Local Streamlit portfolio analyzer — v2: flexible ingestion, per-trade FX, capital/currency gain, market grouping"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=2.2",
+    "pillow>=12.3.0",
+    "plotly>=5.24",
+    "pytesseract>=0.3.13",
+    "pyxirr>=0.10",
+    "reportlab>=4.2",
+    "streamlit>=1.40",
+    "yfinance>=0.2.54",
+]
+
+[tool.uv]
+package = false

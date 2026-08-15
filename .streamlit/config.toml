@@ -1,0 +1,42 @@
+# Applies the same design system as charts.py and the marketing site (website/index.html)
+# to the app's own chrome: the categorical palette, the good/critical status pair, and a
+# serif/sans pairing (Georgia headings, system-ui body) instead of Streamlit's defaults.
+# theme.light / theme.dark both being set means Streamlit auto-switches with the OS
+# preference, with a manual override still available from the app's own Settings menu.
+
+[theme]
+font = "system-ui, -apple-system, 'Segoe UI', sans-serif"
+headingFont = "Georgia, 'Iowan Old Style', 'Palatino Linotype', 'URW Palladio', serif"
+baseRadius = "10px"
+showWidgetBorder = true
+# Same 7-slot categorical order used for ticker identity in charts.py, so Altair/Vega-Lite
+# elements (and any Plotly chart that doesn't set its own colorway) match the rest of the app.
+chartCategoricalColors = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948"]
+
+[theme.light]
+primaryColor = "#2a78d6"
+backgroundColor = "#f9f9f7"
+secondaryBackgroundColor = "#fcfcfb"
+textColor = "#0b0b0b"
+borderColor = "#e1e0d9"
+linkColor = "#1c5cab"
+greenColor = "#0ca30c"
+redColor = "#d03b3b"
+orangeColor = "#eb6834"
+blueColor = "#2a78d6"
+violetColor = "#4a3aa7"
+yellowColor = "#eda100"
+
+[theme.dark]
+primaryColor = "#3987e5"
+backgroundColor = "#0d0d0d"
+secondaryBackgroundColor = "#1a1a19"
+textColor = "#ffffff"
+borderColor = "#2c2c2a"
+linkColor = "#86b6ef"
+greenColor = "#0ca30c"
+redColor = "#d03b3b"
+orangeColor = "#d95926"
+blueColor = "#3987e5"
+violetColor = "#9085e9"
+yellowColor = "#c98500"
