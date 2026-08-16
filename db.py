@@ -66,6 +66,7 @@ def initialize() -> None:
             CREATE TABLE IF NOT EXISTS holdings_snapshot (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 ticker TEXT NOT NULL,
+                company_name TEXT,
                 quantity REAL NOT NULL CHECK(quantity > 0),
                 book_cost_per_share REAL NOT NULL CHECK(book_cost_per_share >= 0),
                 as_of_date TEXT NOT NULL,
@@ -112,6 +113,11 @@ def initialize() -> None:
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(price_cache)")}
             if "currency" not in columns:
                 conn.execute("ALTER TABLE price_cache ADD COLUMN currency TEXT")
+        # holdings_snapshot predates company-name capture; add the column for existing databases.
+        with connection() as conn:
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(holdings_snapshot)")}
+            if "company_name" not in columns:
+                conn.execute("ALTER TABLE holdings_snapshot ADD COLUMN company_name TEXT")
 
 
 TRANSACTION_COLUMNS = [
@@ -159,7 +165,7 @@ def holdings_snapshots() -> pd.DataFrame:
 
 
 def replace_holdings_snapshots(frame: pd.DataFrame) -> int:
-    records = frame[["ticker", "quantity", "book_cost_per_share", "as_of_date", "as_of_estimated", "source_filename"]].copy()
+    records = frame[["ticker", "company_name", "quantity", "book_cost_per_share", "as_of_date", "as_of_estimated", "source_filename"]].copy()
     records["as_of_date"] = pd.to_datetime(records["as_of_date"]).dt.strftime("%Y-%m-%d")
     with connection() as conn:
         conn.execute("DELETE FROM holdings_snapshot")

@@ -83,7 +83,7 @@ def render_landing_page() -> None:
     st.divider()
     st.title("See your portfolio's true performance")
     st.write(
-        "Upload your buy/sell transactions — or a screenshot of a brokerage statement — and "
+        "Upload your buy/sell transactions and "
         "Portfolio Analyzer turns them into real numbers: FIFO cost basis, realized and "
         "unrealized gains, and your true annualized return (XIRR), in whatever currency you "
         "hold. Nothing is ever uploaded to the cloud."
@@ -98,7 +98,7 @@ def render_landing_page() -> None:
     st.subheader("Built for one honest question")
     st.caption('Not "what\'s it worth today" — what did it actually return, in the currency you care about.')
     features = [
-        ("📤", "Import your trades", "Upload a CSV of buy/sell transactions, or a screenshot of a brokerage statement table — read locally with OCR, no cloud vision API involved."),
+        ("📤", "Import your trades", "Upload a CSV of buy/sell transactions — no cloud vision API, nothing ever leaves your machine."),
         ("📈", "See your true return", "FIFO-based cost basis, realized and unrealized P&L, and a lifetime XIRR that blends every cash flow into one honest annualized number."),
         ("🔄", "Live pricing", "Current prices refresh from Yahoo Finance the moment you open the Performance tab, plus a manual refresh anytime."),
         ("🌍", "Any currency, one number", "Hold NSE, HKEX, or Tokyo listings alongside US stocks — pick one base currency and every figure converts using the exchange rate on the day each trade happened."),
@@ -111,7 +111,7 @@ def render_landing_page() -> None:
     st.divider()
     st.subheader("Frequently asked questions")
     faqs = [
-        ("What file formats can I upload?", "A CSV of your buy/sell transactions, or a screenshot image (PNG/JPG) of a transaction or holdings table — read with local OCR."),
+        ("What file formats can I upload?", "A CSV of your buy/sell transactions."),
         ("Does my data leave my computer?", "No. Your transactions, cached prices, and exchange rates are stored in a local database file on your machine. The only outbound connections are to Yahoo Finance, when refreshing prices or currency exchange rates."),
         ("Where do current prices come from?", "Live prices are fetched from Yahoo Finance automatically the moment you open the Performance tab, and can be refreshed manually anytime after that."),
         ("Can I hold stocks in more than one currency?", "Yes. Each ticker's own trading currency is detected automatically, and you choose one base currency to view everything in. Today's value converts at the live exchange rate; past investment, sales, and realized gains each convert at the rate on their own transaction date."),
@@ -133,7 +133,7 @@ if not st.session_state.get("entered_app", False):
 title_col, currency_col = st.columns([4, 1])
 with title_col:
     st.title("Portfolio Analyzer")
-    st.caption("Local FIFO portfolio tracking · raw closing prices · manual price refresh")
+    st.caption("Local FIFO portfolio tracking · true returns across every currency")
 with currency_col:
     base_currency = st.selectbox("Base currency", CURRENCY_OPTIONS, index=CURRENCY_OPTIONS.index(base_currency), help="All holdings, whatever currency they trade in, are converted into this currency for display.")
     db.set_setting("base_currency", base_currency)
@@ -155,13 +155,14 @@ with upload_tab:
     st.subheader("Import transactions")
     template = (Path(__file__).parent / "sample_data" / "transactions_template.csv").read_bytes()
     st.download_button("Download CSV template", template, "transactions_template.csv", "text/csv")
-    st.caption(
-        "Columns can appear in any order under almost any reasonable name — a Ticker OR a Company "
-        "Name, a per-share Price OR a Total trade Value, plus optional Market, Exchange Rate, and "
-        "Brokerage columns. Any yfinance-covered stock works, e.g. `TCS.NS` (NSE India), `0700.HK` "
-        "(Hong Kong), `GLDC.V` (TSX Venture)."
+    st.markdown(
+        "Columns can appear in any order, under any reasonable header:\n"
+        "- Ticker **or** Company Name\n"
+        "- Price per share **or** Total trade value\n"
+        "- Optional: Market, Exchange Rate, Brokerage\n\n"
+        "We'll auto-detect what's what and map the rest for you."
     )
-    upload = st.file_uploader("Transaction file", type=["csv", "png", "jpg", "jpeg"], help="CSV files and screenshot images (PNG/JPG) of a transaction or holdings table are supported, using local OCR. Clear, high-resolution screenshots work best.")
+    upload = st.file_uploader("Transaction file", type=["csv"], help="A CSV of a transaction or holdings table.")
 
     if upload:
         source_id = f"{upload.name}:{upload.size}"
@@ -169,6 +170,7 @@ with upload_tab:
             # A genuinely new file -- reset any in-progress review from a previous upload.
             st.session_state.review_source_id = source_id
             st.session_state.pop("review_frame", None)
+            st.session_state.pop("snapshot_review_frame", None)
 
         try:
             raw = ingestion.read_csv(upload) if upload.name.lower().endswith(".csv") else ingestion.read_image(upload)
@@ -178,11 +180,14 @@ with upload_tab:
 
         if raw is not None and raw.empty:
             st.error("This file has no transaction rows.")
-        elif raw is not None and st.session_state.get("review_frame") is None:
+        elif raw is not None and st.session_state.get("review_frame") is None and st.session_state.get("snapshot_review_frame") is None:
             import_kind = raw.attrs.get("import_kind", "transactions")
             if import_kind == "snapshot":
                 st.info("Holdings snapshot detected. It will remain separate from transaction-history accounting.")
                 mapping, attention = ingestion.detect_snapshot_mapping(raw)
+                with st.expander("Detected columns (for troubleshooting OCR results)"):
+                    st.write(f"Columns found: {list(raw.columns)}")
+                    st.dataframe(raw.head(5), hide_index=True, width="stretch")
                 detected_date = raw.attrs.get("as_of_date")
                 with st.form("snapshot_import"):
                     snapshot_date = st.date_input("Statement as-of date", value=(detected_date.date() if detected_date is not None else pd.Timestamp.today().date()))
@@ -201,11 +206,12 @@ with upload_tab:
                         st.error("The file has validation errors.")
                         st.dataframe(errors, hide_index=True, width="stretch")
                     else:
-                        st.success(f"{len(parsed)} snapshot position(s) ready to import.")
-                        st.dataframe(parsed, hide_index=True, width="stretch")
-                        if st.button("Confirm snapshot import", type="primary"):
-                            count = db.replace_holdings_snapshots(parsed)
-                            st.success(f"Imported {count} snapshot position(s). Refresh prices on the Performance tab when ready.")
+                        # A row with no ticker but a company name gets a best-guess ticker here,
+                        # always flagged for confirmation in the review grid below — never applied
+                        # silently, since a wrong resolution would misattribute the whole position.
+                        parsed = ingestion.resolve_missing_tickers(parsed)
+                        st.session_state.snapshot_review_frame = parsed.reset_index(drop=True)
+                        st.rerun()
             else:
                 mapping, attention = ingestion.detect_transaction_mapping(raw)
                 confirmed_mapping = None
@@ -338,6 +344,46 @@ with upload_tab:
             on_click=_confirm_import, args=(to_import, mode.startswith("Replace")),
         )
 
+    snapshot_review = st.session_state.get("snapshot_review_frame")
+    if snapshot_review is not None and not snapshot_review.empty:
+        st.markdown("#### Review snapshot positions")
+        st.caption("Review the positions below to ensure the ticker matches the correct security.")
+
+        unresolved = int((snapshot_review.ticker.isna() | snapshot_review.ticker.isin(["", "NAN"])).sum())
+        guessed = int(snapshot_review.get("ticker_guessed", pd.Series(dtype=bool)).sum())
+        if unresolved:
+            st.warning(f"{unresolved} row(s) still need a ticker entered manually below — no confident match was found from the company name.")
+        if guessed:
+            st.info(f"{guessed} row(s) had their ticker guessed from the company name — please confirm it's correct below.")
+
+        edited_snapshot = st.data_editor(
+            snapshot_review,
+            key="snapshot_review_editor",
+            hide_index=True,
+            width="stretch",
+            column_order=["ticker", "company_name", "quantity", "book_cost_per_share", "as_of_date", "as_of_estimated"],
+            column_config={
+                "ticker": st.column_config.TextColumn("Ticker", help="The ticker's own suffix (e.g. .NS, .V, .HK) determines its market."),
+                "company_name": st.column_config.TextColumn("Company", disabled=True),
+                "quantity": st.column_config.NumberColumn("Quantity", format="%.4f", disabled=True),
+                "book_cost_per_share": st.column_config.NumberColumn("Cost / Share", format="%.4f", disabled=True),
+                "as_of_date": st.column_config.DateColumn("As of", format="YYYY-MM-DD", disabled=True),
+                "as_of_estimated": st.column_config.CheckboxColumn("Estimated date", disabled=True),
+            },
+        )
+        st.session_state.snapshot_review_frame = edited_snapshot
+
+        snapshot_row_errors = ingestion.validate_snapshot_rows(edited_snapshot)
+        if not snapshot_row_errors.empty:
+            st.error("Fix these rows before importing:")
+            st.dataframe(snapshot_row_errors, hide_index=True, width="stretch")
+
+        if st.button("Confirm snapshot import", type="primary", disabled=not snapshot_row_errors.empty):
+            count = db.replace_holdings_snapshots(edited_snapshot.drop(columns=["ticker_guessed"], errors="ignore"))
+            st.session_state.pop("snapshot_review_frame", None)
+            st.session_state.pop("review_source_id", None)
+            st.success(f"Imported {count} snapshot position(s). Refresh prices on the Performance tab when ready.")
+
 GAIN_COLUMNS = ["Gain", "Income", "Total Return"]
 TOTAL_ROW_STYLE = "font-weight: 700; background-color: rgba(140,140,140,0.18)"
 
@@ -448,7 +494,12 @@ with performance_tab:
     if transactions.empty:
         st.info("Upload transactions to see your portfolio.")
     else:
-        tickers = sorted(transactions.ticker.unique())
+        snapshots_for_tickers = db.holdings_snapshots()
+        # A ticker that only exists as a snapshot holding (never bought via an imported
+        # transaction) still needs its price/currency refreshed and needs to be selectable
+        # for a manual override — both use this same list below.
+        snapshot_tickers = snapshots_for_tickers.ticker.unique().tolist() if not snapshots_for_tickers.empty else []
+        tickers = sorted(set(transactions.ticker.unique()) | set(snapshot_tickers))
 
         # Filter row renders BEFORE the refresh trigger below, so a changed date range
         # can join the manual button and the tab-entry transition as a refresh trigger.

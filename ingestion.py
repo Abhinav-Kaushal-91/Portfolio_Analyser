@@ -32,11 +32,17 @@ PRICE_ALT_FIELDS = ["price", "total_value"]
 OPTIONAL_FIELDS = ["market", "exchange_rate", "brokerage"]
 ALL_TRANSACTION_FIELDS = ALWAYS_REQUIRED_FIELDS + IDENTITY_ALT_FIELDS + PRICE_ALT_FIELDS + OPTIONAL_FIELDS
 SNAPSHOT_ALIASES = {
-    "ticker": HEADER_ALIASES["ticker"],
+    "ticker": HEADER_ALIASES["ticker"] | {"equity symbol"},
+    "company_name": HEADER_ALIASES["company_name"] | {"name of shares", "equity description"},
     "quantity": HEADER_ALIASES["quantity"] | {"total quantity", "total shares"},
-    "book_cost": {"book cost", "booking cost", "cost basis", "adjusted cost base", "acb", "total cost"},
+    "book_cost": {"book cost", "booking cost", "cost basis", "adjusted cost base", "acb", "total cost", "position cost"},
+    "cost_per_share": {"cost per share", "cost/share", "cost per unit", "avg cost per share", "average cost per share", "unit cost"},
     "market_value": {"market value", "current value", "total value"},
 }
+# A statement can show both a position's Total Quantity and a non-loaned "Quantity" (with
+# a separate Quantity on Loan) side by side — Total Quantity is the real position size and
+# should win automatically rather than forcing the user to pick between them every import.
+SNAPSHOT_PREFERRED = {"quantity": {"total quantity", "total shares"}}
 TYPE_VALUES = {"BUY": "BUY", "B": "BUY", "PURCHASE": "BUY", "BOUGHT": "BUY", "SELL": "SELL", "S": "SELL", "SALE": "SELL", "SOLD": "SELL"}
 # Allows digit-leading symbols (e.g. Tokyo "7203.T", Hong Kong "0700.HK", Shanghai "601398.SS").
 TICKER_PATTERN = re.compile(r"^[A-Z0-9]{1,8}(?:[.\-][A-Z0-9]{1,8})?$")
@@ -277,6 +283,9 @@ def _header_match(column: str, aliases: set[str]) -> bool:
     return header in aliases or any(alias in header or header in alias for alias in aliases)
 
 
+_BLANK_HEADER_PLACEHOLDER = re.compile(r"^column \d+$")
+
+
 def detect_snapshot_mapping(raw: pd.DataFrame) -> tuple[dict[str, str], dict[str, list[str]]]:
     mapping: dict[str, str] = {}
     attention: dict[str, list[str]] = {}
@@ -287,7 +296,10 @@ def detect_snapshot_mapping(raw: pd.DataFrame) -> tuple[dict[str, str], dict[str
             column = str(column)
             if column in claimed or not _header_match(column, aliases):
                 continue
-            score = 100 if _normalise_header(column) in aliases else 75
+            normalised = _normalise_header(column)
+            score = 100 if normalised in aliases else 75
+            if normalised in SNAPSHOT_PREFERRED.get(field, set()):
+                score += 10
             candidates.append((score, column))
         candidates.sort(reverse=True)
         best_score = candidates[0][0] if candidates else 0
@@ -297,6 +309,23 @@ def detect_snapshot_mapping(raw: pd.DataFrame) -> tuple[dict[str, str], dict[str
             claimed.add(best[0])
         else:
             attention[field] = [column for _, column in candidates]
+    # Some statements give the company/security-name column no header at all
+    # (e.g. a "Portfolio Assets"-style export where every other column is
+    # labeled but the name column is bare text on the left). A truly blank
+    # header is repaired into a "Column N" placeholder upstream (_repair_headers)
+    # -- a real header never reads that literally -- so a single leftover
+    # placeholder column that's mostly non-numeric text is almost certainly it.
+    if "company_name" not in mapping and not attention.get("company_name"):
+        blank_text_columns = [
+            str(column) for column in raw.columns
+            if str(column) not in claimed
+            and _BLANK_HEADER_PLACEHOLDER.match(_normalise_header(column))
+            and _numeric_ratio(raw[column]) < 0.3
+        ]
+        if len(blank_text_columns) == 1:
+            mapping["company_name"] = blank_text_columns[0]
+            claimed.add(blank_text_columns[0])
+            attention.pop("company_name", None)
     return mapping, attention
 
 
@@ -304,7 +333,9 @@ def is_snapshot_table(raw: pd.DataFrame) -> bool:
     mapping, _ = detect_snapshot_mapping(raw)
     headers = {_normalise_header(column) for column in raw.columns}
     has_ledger_fields = any(_header_match(column, HEADER_ALIASES["date"]) or _header_match(column, HEADER_ALIASES["transaction_type"]) for column in headers)
-    return {"ticker", "quantity", "book_cost", "market_value"}.issubset(mapping) and not has_ledger_fields
+    has_identity = "ticker" in mapping or "company_name" in mapping
+    has_cost_info = "book_cost" in mapping or "cost_per_share" in mapping
+    return has_identity and has_cost_info and {"quantity", "market_value"}.issubset(mapping) and not has_ledger_fields
 
 
 def extract_as_of_date(text: str) -> pd.Timestamp | None:
@@ -316,26 +347,40 @@ def extract_as_of_date(text: str) -> pd.Timestamp | None:
 
 
 def parse_snapshot(raw: pd.DataFrame, mapping: dict[str, str], as_of_date: pd.Timestamp, source_filename: str, as_of_estimated: bool) -> tuple[pd.DataFrame, pd.DataFrame]:
-    required = {"ticker", "quantity", "book_cost"}
-    if not required.issubset(mapping) or len(set(mapping.values())) != len(mapping.values()):
-        return pd.DataFrame(), pd.DataFrame({"row": ["File"], "error": ["Map ticker, quantity, and book cost to different columns"]})
+    has_ticker, has_company = "ticker" in mapping, "company_name" in mapping
+    has_book_cost, has_cost_per_share = "book_cost" in mapping, "cost_per_share" in mapping
+    if not (has_ticker or has_company):
+        return pd.DataFrame(), pd.DataFrame({"row": ["File"], "error": ["Map a Symbol/Ticker or a Name/Description column"]})
+    if not (has_book_cost or has_cost_per_share):
+        return pd.DataFrame(), pd.DataFrame({"row": ["File"], "error": ["Map a Book Cost or a Cost Per Share column"]})
+    if "quantity" not in mapping:
+        return pd.DataFrame(), pd.DataFrame({"row": ["File"], "error": ["Map a Quantity column"]})
+    if len(set(mapping.values())) != len(mapping.values()):
+        return pd.DataFrame(), pd.DataFrame({"row": ["File"], "error": ["Each field must use a different column"]})
     frame = pd.DataFrame({field: raw[column] for field, column in mapping.items()})
-    frame["ticker"] = frame.ticker.astype(str).str.strip().str.upper()
+    frame["ticker"] = frame.ticker.astype(str).str.strip().str.upper() if has_ticker else ""
+    frame["company_name"] = frame.company_name.astype(str).str.strip() if has_company else None
     frame["quantity"] = pd.to_numeric(frame.quantity.astype(str).str.replace(",", "", regex=False), errors="coerce")
-    book = pd.to_numeric(frame.book_cost.astype(str).str.replace(",", "", regex=False).str.replace("$", "", regex=False), errors="coerce")
-    # Wealthsimple's Book Cost is the position's total cost, so persist cost per share.
-    frame["book_cost_per_share"] = book / frame.quantity
+    if has_cost_per_share:
+        # Given directly by the statement — more accurate than deriving it from a
+        # total, which compounds whatever rounding the statement itself already did.
+        frame["book_cost_per_share"] = pd.to_numeric(frame.cost_per_share.astype(str).str.replace(",", "", regex=False).str.replace("$", "", regex=False), errors="coerce")
+    else:
+        book = pd.to_numeric(frame.book_cost.astype(str).str.replace(",", "", regex=False).str.replace("$", "", regex=False), errors="coerce")
+        # Wealthsimple's Book Cost is the position's total cost, so persist cost per share.
+        frame["book_cost_per_share"] = book / frame.quantity
     errors = []
     for index, row in frame.iterrows():
         row_errors = []
-        if not row.ticker or row.ticker == "NAN": row_errors.append("ticker is required")
+        has_identity = (row.ticker and row.ticker != "NAN") or (isinstance(row.company_name, str) and row.company_name.strip())
+        if not has_identity: row_errors.append("ticker or company name is required")
         if pd.isna(row.quantity) or row.quantity <= 0: row_errors.append("quantity must be positive")
-        if pd.isna(row.book_cost_per_share) or row.book_cost_per_share < 0: row_errors.append("book cost must be zero or positive")
+        if pd.isna(row.book_cost_per_share) or row.book_cost_per_share < 0: row_errors.append("cost must be zero or positive")
         if row_errors: errors.append({"row": index + 2, "error": "; ".join(row_errors)})
     frame["as_of_date"] = as_of_date
     frame["as_of_estimated"] = int(as_of_estimated)
     frame["source_filename"] = source_filename
-    return frame[["ticker", "quantity", "book_cost_per_share", "as_of_date", "as_of_estimated", "source_filename"]], pd.DataFrame(errors)
+    return frame[["ticker", "company_name", "quantity", "book_cost_per_share", "as_of_date", "as_of_estimated", "source_filename"]], pd.DataFrame(errors)
 
 
 def detect_transaction_mapping(raw: pd.DataFrame) -> tuple[dict[str, str], dict[str, list[str]]]:
@@ -531,6 +576,18 @@ def validate_transaction_rows(frame: pd.DataFrame) -> pd.DataFrame:
         rate = row.get("exchange_rate")
         if pd.isna(rate) or rate <= 0: row_errors.append("exchange rate must be positive")
         if row_errors: errors.append({"row": index + 1, "error": "; ".join(row_errors)})
+    return pd.DataFrame(errors)
+
+
+def validate_snapshot_rows(frame: pd.DataFrame) -> pd.DataFrame:
+    """Re-check a snapshot review grid after ticker edits — only ticker is editable there,
+    so this only needs to catch rows a name-based guess couldn't resolve and the user hasn't
+    filled in by hand yet."""
+    errors = []
+    for index, row in frame.iterrows():
+        ticker = str(row.get("ticker") or "").strip()
+        if not ticker or ticker.upper() == "NAN":
+            errors.append({"row": index + 1, "error": "ticker is required (resolve or enter manually)"})
     return pd.DataFrame(errors)
 
 
